@@ -4158,7 +4158,7 @@ def _fg_lobby_embed(seconds_left: int, players: dict) -> discord.Embed:
 @bot.command(name="l")
 async def fact_game(ctx):
     """Fact-guess party game: spot the one false statement about a popular anime."""
-    if ctx.channel.id != FACT_GAME_CHANNEL_ID:
+    if ctx.channel.id != 1515816969738387626:
         return
     if ctx.channel.id in active_fact_games:
         await ctx.send("⚠️ في لعبة شغالة الحين. انتظر!", delete_after=5)
@@ -4265,7 +4265,7 @@ async def fact_game(ctx):
             collect_task = asyncio.create_task(
                 _collect(ctx.channel.id, player_ids, round_answers)
             )
-            await asyncio.sleep(15.0)
+            await asyncio.sleep(20.0)
             collect_task.cancel()
             try:
                 await collect_task
@@ -4293,8 +4293,7 @@ async def fact_game(ctx):
                 description=(
                     f"**الإجابة الصحيحة:** رقم {false_pos}\n"
                     f"> _{ordered[false_pos - 1]}_\n\n"
-                    f"✅ **جابوا صح:** {correct_names}\n"
-                    f"❌ **جابوا غلط:** {wrong_names}"
+                    f"✅ **جابوا صح:** {correct_names}"
                 ),
                 color=discord.Color.green(),
             )
