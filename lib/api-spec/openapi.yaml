@@ -10,6 +10,12 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: leaderboard
+    description: Game leaderboard operations
+  - name: auth
+    description: Discord OAuth2 authentication
+  - name: stats
+    description: Personal player statistics
 paths:
   /healthz:
     get:
@@ -24,6 +30,140 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /leaderboard/anime:
+    get:
+      operationId: getAnimeLeaderboard
+      tags: [leaderboard]
+      summary: Get anime game leaderboard
+      description: Returns top players for the anime guessing game
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 10
+      responses:
+        "200":
+          description: Leaderboard data
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LeaderboardEntry"
+  /leaderboard/number:
+    get:
+      operationId: getNumberLeaderboard
+      tags: [leaderboard]
+      summary: Get number game leaderboard
+      description: Returns top players for the number guessing game
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 10
+      responses:
+        "200":
+          description: Leaderboard data
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LeaderboardEntry"
+  /stats/summary:
+    get:
+      operationId: getStatsSummary
+      tags: [leaderboard]
+      summary: Get overall stats summary
+      description: Returns aggregate stats across both games
+      responses:
+        "200":
+          description: Stats summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatsSummary"
+  /auth/discord:
+    get:
+      operationId: redirectToDiscord
+      tags: [auth]
+      summary: Redirect to Discord OAuth2
+      responses:
+        "302":
+          description: Redirect to Discord
+  /auth/callback:
+    get:
+      operationId: handleDiscordCallback
+      tags: [auth]
+      summary: Discord OAuth2 callback
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Redirect after auth
+  /auth/me:
+    get:
+      operationId: getAuthMe
+      tags: [auth]
+      summary: Get current user
+      description: Returns the currently authenticated Discord user
+      responses:
+        "200":
+          description: Authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscordUser"
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /auth/logout:
+    post:
+      operationId: postAuthLogout
+      tags: [auth]
+      summary: Logout
+      responses:
+        "200":
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                required:
+                  - status
+  /stats/me:
+    get:
+      operationId: getMyStats
+      tags: [stats]
+      summary: Get personal stats
+      description: Returns the authenticated user's game statistics
+      responses:
+        "200":
+          description: Personal stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonalStats"
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   schemas:
     HealthStatus:
@@ -33,4 +173,105 @@ components:
           type: string
       required:
         - status
-
+    LeaderboardEntry:
+      type: object
+      properties:
+        userId:
+          type: string
+        rank:
+          type: integer
+        wins:
+          type: integer
+        losses:
+          type: integer
+        total:
+          type: integer
+        winRate:
+          type: number
+      required:
+        - userId
+        - rank
+        - wins
+        - losses
+        - total
+        - winRate
+    StatsSummary:
+      type: object
+      properties:
+        totalAnimePlayers:
+          type: integer
+        totalNumberPlayers:
+          type: integer
+        totalAnimeGames:
+          type: integer
+        totalNumberGames:
+          type: integer
+        topAnimePlayer:
+          type: ["string", "null"]
+        topNumberPlayer:
+          type: ["string", "null"]
+      required:
+        - totalAnimePlayers
+        - totalNumberPlayers
+        - totalAnimeGames
+        - totalNumberGames
+        - topAnimePlayer
+        - topNumberPlayer
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
+    DiscordUser:
+      type: object
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        discriminator:
+          type: string
+        avatar:
+          type: ["string", "null"]
+        globalName:
+          type: ["string", "null"]
+      required:
+        - id
+        - username
+        - discriminator
+        - avatar
+        - globalName
+    GameStats:
+      type: object
+      properties:
+        wins:
+          type: integer
+        losses:
+          type: integer
+        total:
+          type: integer
+        winRate:
+          type: number
+        rank:
+          type: ["integer", "null"]
+        hasPlayed:
+          type: boolean
+      required:
+        - wins
+        - losses
+        - total
+        - winRate
+        - rank
+        - hasPlayed
+    PersonalStats:
+      type: object
+      properties:
+        anime:
+          $ref: "#/components/schemas/GameStats"
+        number:
+          $ref: "#/components/schemas/GameStats"
+      required:
+        - anime
+        - number

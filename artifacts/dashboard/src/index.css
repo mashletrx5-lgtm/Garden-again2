@@ -1,0 +1,111 @@
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Rajdhani:wght@500;600;700&display=swap');
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@plugin "@tailwindcss/typography";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+
+  --font-sans: var(--app-font-sans);
+  --font-display: var(--app-font-display);
+  --font-mono: var(--app-font-mono);
+
+  --radius-md: var(--radius);
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-lg: calc(var(--radius) + 2px);
+}
+
+:root {
+  --background: #0B0A10;
+  --foreground: #F8F8FA;
+  --border: #231E3D;
+  --input: #231E3D;
+  --ring: #C83CF0;
+
+  --card: #131022;
+  --card-foreground: #F8F8FA;
+
+  --popover: #131022;
+  --popover-foreground: #F8F8FA;
+
+  --primary: #C83CF0;
+  --primary-foreground: #FFFFFF;
+
+  --secondary: #00D2DC;
+  --secondary-foreground: #000000;
+
+  --muted: #1A162D;
+  --muted-foreground: #A19BAE;
+
+  --accent: #231E3D;
+  --accent-foreground: #F8F8FA;
+
+  --destructive: #FF3B30;
+  --destructive-foreground: #FFFFFF;
+
+  --radius: 0.5rem;
+
+  --app-font-sans: 'Outfit', sans-serif;
+  --app-font-display: 'Rajdhani', sans-serif;
+  --app-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+.dark {
+  --background: #0B0A10;
+  --foreground: #F8F8FA;
+  --border: #231E3D;
+  --input: #231E3D;
+  --ring: #C83CF0;
+  --card: #131022;
+  --card-foreground: #F8F8FA;
+  --popover: #131022;
+  --popover-foreground: #F8F8FA;
+  --primary: #C83CF0;
+  --primary-foreground: #FFFFFF;
+  --secondary: #00D2DC;
+  --secondary-foreground: #000000;
+  --muted: #1A162D;
+  --muted-foreground: #A19BAE;
+  --accent: #231E3D;
+  --accent-foreground: #F8F8FA;
+  --destructive: #FF3B30;
+  --destructive-foreground: #FFFFFF;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply font-sans antialiased bg-background text-foreground;
+    background-image:
+      radial-gradient(circle at 15% 50%, rgba(200, 60, 240, 0.05), transparent 25%),
+      radial-gradient(circle at 85% 30%, rgba(0, 210, 220, 0.05), transparent 25%);
+    background-attachment: fixed;
+  }
+}
