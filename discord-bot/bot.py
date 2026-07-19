@@ -4174,7 +4174,7 @@ async def stop_game(ctx, game: str = ""):
     is_starter = ctx.author.id == starter_id
 
     if not (is_admin or is_starter):
-        await ctx.send("⚠️ ما عندك صلاحية توقف اللعبة.", delete_after=5)
+        await ctx.message.add_reaction("<a:Warn3:1474145918423924858>")
         return
 
     if is_starter and not is_admin:
