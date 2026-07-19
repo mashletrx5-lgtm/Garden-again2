@@ -2091,6 +2091,8 @@ async def _is_correct(guess: str, accepted: set, mal_id: int) -> tuple[bool, boo
 
 active_games: set      = set()
 active_fact_games: set = set()
+fact_game_starters: dict = {}   # channel_id -> starter user_id
+fact_game_tasks:    dict = {}   # channel_id -> asyncio.Task (the running game body)
 
 # ── !n  Guess-the-Number game ─────────────────────────────────────────────────
 
@@ -4155,6 +4157,46 @@ def _fg_lobby_embed(seconds_left: int, players: dict) -> discord.Embed:
 
 # ── !l command ────────────────────────────────────────────────────────────────
 
+# ── !stop l command ───────────────────────────────────────────────────────────
+
+@bot.command(name="stop")
+async def stop_game(ctx, game: str = ""):
+    """Stop the currently running !l fact game (admin or game starter only)."""
+    if game.lower() != "l":
+        return
+
+    if ctx.channel.id not in active_fact_games:
+        await ctx.send("⚠️ لا توجد لعبة شغالة الحين.", delete_after=5)
+        return
+
+    is_admin   = ctx.author.guild_permissions.administrator
+    starter_id = fact_game_starters.get(ctx.channel.id)
+    is_starter = ctx.author.id == starter_id
+
+    if not (is_admin or is_starter):
+        await ctx.send("⚠️ ما عندك صلاحية توقف اللعبة.", delete_after=5)
+        return
+
+    if is_starter and not is_admin:
+        stop_msg = (
+            "- ** تم ايقاف اللعبة ** <a:fr9_upred7:1474448514464485577>\n"
+            f"-# بواسطه {ctx.author.mention} <a:fr9_upred8:1474448436010029186>\n"
+            "-# لأنه منشئ اللعبة <a:fr9_upred9:1474149181953151157>"
+        )
+    else:
+        stop_msg = (
+            "- ** تم ايقاف اللعبة ** <a:fr9_upred7:1474448514464485577>\n"
+            f"-# بواسطه {ctx.author.mention} <a:fr9_upred8:1474448436010029186>\n"
+            "-# لأنه ادمنستريتر <a:fr9_upred9:1474149181953151157>"
+        )
+
+    await ctx.send(stop_msg)
+
+    task = fact_game_tasks.get(ctx.channel.id)
+    if task and not task.done():
+        task.cancel()
+
+
 @bot.command(name="l")
 async def fact_game(ctx):
     """Fact-guess party game: spot the one false statement about a popular anime."""
@@ -4165,199 +4207,212 @@ async def fact_game(ctx):
         return
 
     active_fact_games.add(ctx.channel.id)
-    try:
-        # ── Lobby ─────────────────────────────────────────────────────────────
-        LOBBY_SECS = 10
-        view = FactLobbyView()
-        lobby_msg = await ctx.send(embed=_fg_lobby_embed(LOBBY_SECS, view.players), view=view)
+    fact_game_starters[ctx.channel.id] = ctx.author.id
 
-        for secs_left in range(LOBBY_SECS - 1, -1, -1):
-            await asyncio.sleep(1)
-            await lobby_msg.edit(embed=_fg_lobby_embed(secs_left, view.players))
+    async def _game_body():
+        try:
+            # ── Lobby ─────────────────────────────────────────────────────────────
+            LOBBY_SECS = 10
+            view = FactLobbyView()
+            lobby_msg = await ctx.send(embed=_fg_lobby_embed(LOBBY_SECS, view.players), view=view)
 
-        view.stop()
-        for item in view.children:
-            item.disabled = True
-        await lobby_msg.edit(view=view)
+            for secs_left in range(LOBBY_SECS - 1, -1, -1):
+                await asyncio.sleep(1)
+                await lobby_msg.edit(embed=_fg_lobby_embed(secs_left, view.players))
 
-        players: dict = dict(view.players)   # {user_id: Member} snapshot
-        if not players:
-            await ctx.send("لا يوجد لاعبون! انتهت اللعبة. 👋")
-            return
+            view.stop()
+            for item in view.children:
+                item.disabled = True
+            await lobby_msg.edit(view=view)
 
-        player_ids: set = set(players.keys())
+            players: dict = dict(view.players)   # {user_id: Member} snapshot
+            if not players:
+                await ctx.send("لا يوجد لاعبون! انتهت اللعبة. 👋")
+                return
 
-        # ── Pick 7 unique anime ────────────────────────────────────────────
-        ROUNDS = 7
-        anime_pool = random.sample(_FACT_ANIME_DATA, min(ROUNDS, len(_FACT_ANIME_DATA)))
+            player_ids: set = set(players.keys())
 
-        game_stats: dict = {uid: {"correct": 0, "wrong": 0} for uid in player_ids}
+            # ── Pick 7 unique anime ────────────────────────────────────────────
+            ROUNDS = 7
+            anime_pool = random.sample(_FACT_ANIME_DATA, min(ROUNDS, len(_FACT_ANIME_DATA)))
 
-        start_embed = discord.Embed(
-            title="🎮 بدأت لعبة الحقائق!",
-            description=(
-                f"**اللاعبون:** {', '.join(m.display_name for m in players.values())}\n\n"
-                "**كيف تلعب:**\n"
-                "سيعرض البوت 4 حقائق عن أنمي معروف.\n"
-                "**ثلاث منها صحيحة وواحدة خاطئة.**\n"
-                "أرسل رقم الحقيقة الخاطئة (1 أو 2 أو 3 أو 4) خلال 15 ثانية!"
-            ),
-            color=discord.Color.green(),
-        )
-        await ctx.send(embed=start_embed)
-        await asyncio.sleep(3)
+            game_stats: dict = {uid: {"correct": 0, "wrong": 0} for uid in player_ids}
 
-        # Emoji labels for the four answer positions
-        _FG_EMOJI = [
-            "<:emoji_298:1474500989066412032>",
-            "<:emoji_299:1474501087770837196>",
-            "<:emoji_300:1474501111703671015>",
-            "<:emoji_301:1474501135724318750>",
-        ]
-
-        for round_num, anime in enumerate(anime_pool, 1):
-            # ── Build this round's 4 facts ─────────────────────────────────
-            true_facts  = random.sample(anime["true_facts"],  min(3, len(anime["true_facts"])))
-            false_fact  = random.choice(anime["false_facts"])
-            all_facts   = true_facts + [false_fact]   # index 3 is always the false one
-            positions   = list(range(4))
-            random.shuffle(positions)
-            ordered     = [all_facts[p] for p in positions]
-            false_pos   = positions.index(3) + 1      # 1-indexed correct answer
-
-            title_display = anime["title_ar"] or anime["title_en"]
-            facts_lines = "\n\n".join(
-                f"- **{_FG_EMOJI[i]}.** {f}" for i, f in enumerate(ordered)
-            )
-
-            round_embed = discord.Embed(
-                title=f"حقائق عن: {title_display}",
-                description=f"**الحقائق:**\n\n{facts_lines}",
-                color=discord.Color.blurple(),
-            )
-            round_embed.set_footer(
-                text=f"الجولة {round_num}/{ROUNDS} — أي الحقائق خاطئة؟ "
-                     "أرسل 1 أو 2 أو 3 أو 4 خلال 15 ثانية!"
-            )
-            await ctx.send(embed=round_embed)
-
-            # ── Collect answers for 8 seconds ─────────────────────────────
-            round_answers: dict = {}
-
-            async def _collect(ch_id, p_ids, answers):
-                while True:
-                    try:
-                        msg = await bot.wait_for(
-                            "message",
-                            check=lambda m: (
-                                m.channel.id == ch_id
-                                and m.author.id in p_ids
-                                and m.content.strip() in ("1", "2", "3", "4")
-                                and m.author.id not in answers
-                            ),
-                        )
-                        answers[msg.author.id] = int(msg.content.strip())
-                        if len(answers) >= len(p_ids):
-                            break
-                    except asyncio.CancelledError:
-                        raise
-
-            collect_task = asyncio.create_task(
-                _collect(ctx.channel.id, player_ids, round_answers)
-            )
-            await asyncio.sleep(20.0)
-            collect_task.cancel()
-            try:
-                await collect_task
-            except (asyncio.CancelledError, Exception):
-                pass
-
-            # ── Score ─────────────────────────────────────────────────────
-            correct_uids: set = set()
-            wrong_uids:   set = set()
-            for uid in player_ids:
-                ans = round_answers.get(uid)
-                if ans == false_pos:
-                    game_stats[uid]["correct"] += 1
-                    correct_uids.add(uid)
-                else:
-                    game_stats[uid]["wrong"] += 1
-                    wrong_uids.add(uid)
-
-            correct_names = ", ".join(players[u].display_name for u in correct_uids) or "لا أحد"
-            wrong_names   = ", ".join(players[u].display_name for u in wrong_uids)   or "لا أحد"
-
-            # ── Round result embed ─────────────────────────────────────────
-            result_embed = discord.Embed(
-                title=f"✅ انتهت الجولة {round_num}!",
+            start_embed = discord.Embed(
+                title="🎮 بدأت لعبة الحقائق!",
                 description=(
-                    f"**الإجابة الصحيحة:** رقم {false_pos}\n"
-                    f"> _{ordered[false_pos - 1]}_\n\n"
-                    f"✅ **جابوا صح:** {correct_names}"
+                    f"**اللاعبون:** {', '.join(m.display_name for m in players.values())}\n\n"
+                    "**كيف تلعب:**\n"
+                    "سيعرض البوت 4 حقائق عن أنمي معروف.\n"
+                    "**ثلاث منها صحيحة وواحدة خاطئة.**\n"
+                    "أرسل رقم الحقيقة الخاطئة (1 أو 2 أو 3 أو 4) خلال 15 ثانية!"
                 ),
                 color=discord.Color.green(),
             )
+            await ctx.send(embed=start_embed)
+            await asyncio.sleep(3)
 
-            # ── Stats image ────────────────────────────────────────────────
+            # Emoji labels for the four answer positions
+            _FG_EMOJI = [
+                "<:emoji_298:1474500989066412032>",
+                "<:emoji_299:1474501087770837196>",
+                "<:emoji_300:1474501111703671015>",
+                "<:emoji_301:1474501135724318750>",
+            ]
+
+            for round_num, anime in enumerate(anime_pool, 1):
+                # ── Build this round's 4 facts ─────────────────────────────────
+                true_facts  = random.sample(anime["true_facts"],  min(3, len(anime["true_facts"])))
+                false_fact  = random.choice(anime["false_facts"])
+                all_facts   = true_facts + [false_fact]   # index 3 is always the false one
+                positions   = list(range(4))
+                random.shuffle(positions)
+                ordered     = [all_facts[p] for p in positions]
+                false_pos   = positions.index(3) + 1      # 1-indexed correct answer
+
+                title_display = anime["title_ar"] or anime["title_en"]
+                facts_lines = "\n\n".join(
+                    f"- **{_FG_EMOJI[i]}.** {f}" for i, f in enumerate(ordered)
+                )
+
+                round_embed = discord.Embed(
+                    title=f"حقائق عن: {title_display}",
+                    description=f"**الحقائق:**\n\n{facts_lines}",
+                    color=discord.Color.blurple(),
+                )
+                round_embed.set_footer(
+                    text=f"الجولة {round_num}/{ROUNDS} — أي الحقائق خاطئة؟ "
+                         "أرسل 1 أو 2 أو 3 أو 4 خلال 20 ثانية!"
+                )
+                await ctx.send(embed=round_embed)
+
+                # ── Collect answers for 20 seconds ────────────────────────────
+                round_answers: dict = {}
+
+                async def _collect(ch_id, p_ids, answers):
+                    while True:
+                        try:
+                            msg = await bot.wait_for(
+                                "message",
+                                check=lambda m: (
+                                    m.channel.id == ch_id
+                                    and m.author.id in p_ids
+                                    and m.content.strip() in ("1", "2", "3", "4")
+                                    and m.author.id not in answers
+                                ),
+                            )
+                            answers[msg.author.id] = int(msg.content.strip())
+                            if len(answers) >= len(p_ids):
+                                break
+                        except asyncio.CancelledError:
+                            raise
+
+                collect_task = asyncio.create_task(
+                    _collect(ctx.channel.id, player_ids, round_answers)
+                )
+                await asyncio.sleep(20.0)
+                collect_task.cancel()
+                try:
+                    await collect_task
+                except (asyncio.CancelledError, Exception):
+                    pass
+
+                # ── Score ─────────────────────────────────────────────────────
+                correct_uids: set = set()
+                wrong_uids:   set = set()
+                for uid in player_ids:
+                    ans = round_answers.get(uid)
+                    if ans == false_pos:
+                        game_stats[uid]["correct"] += 1
+                        correct_uids.add(uid)
+                    else:
+                        game_stats[uid]["wrong"] += 1
+                        wrong_uids.add(uid)
+
+                correct_names = ", ".join(players[u].display_name for u in correct_uids) or "لا أحد"
+
+                # ── Round result embed ─────────────────────────────────────────
+                result_embed = discord.Embed(
+                    title=f"✅ انتهت الجولة {round_num}!",
+                    description=(
+                        f"**الإجابة الصحيحة:** رقم {false_pos}\n"
+                        f"> _{ordered[false_pos - 1]}_\n\n"
+                        f"✅ **جابوا صح:** {correct_names}"
+                    ),
+                    color=discord.Color.green(),
+                )
+
+                # ── Stats image ────────────────────────────────────────────────
+                db_totals = _fg_get_totals(list(player_ids))
+                rows = sorted(
+                    [
+                        {
+                            "name":          players[uid].display_name,
+                            "game_correct":  game_stats[uid]["correct"],
+                            "game_wrong":    game_stats[uid]["wrong"],
+                            "total_correct": db_totals[uid][0] + game_stats[uid]["correct"],
+                            "total_wrong":   db_totals[uid][1] + game_stats[uid]["wrong"],
+                        }
+                        for uid in player_ids
+                    ],
+                    key=lambda r: r["game_correct"],
+                    reverse=True,
+                )
+                buf   = build_fact_game_stats_image(rows, f"Round Stats {round_num}/{ROUNDS}")
+                ffile = discord.File(buf, filename="stats.png")
+                result_embed.set_image(url="attachment://stats.png")
+                await ctx.send(embed=result_embed, file=ffile)
+
+                if round_num < ROUNDS:
+                    await asyncio.sleep(5)
+
+            # ── Save all-time stats ────────────────────────────────────────────
+            _fg_save_stats(game_stats)
+
+            # ── Final results ─────────────────────────────────────────────────
             db_totals = _fg_get_totals(list(player_ids))
-            rows = sorted(
+            final_rows = sorted(
                 [
                     {
                         "name":          players[uid].display_name,
                         "game_correct":  game_stats[uid]["correct"],
                         "game_wrong":    game_stats[uid]["wrong"],
-                        "total_correct": db_totals[uid][0] + game_stats[uid]["correct"],
-                        "total_wrong":   db_totals[uid][1] + game_stats[uid]["wrong"],
+                        "total_correct": db_totals[uid][0],
+                        "total_wrong":   db_totals[uid][1],
                     }
                     for uid in player_ids
                 ],
                 key=lambda r: r["game_correct"],
                 reverse=True,
             )
-            buf   = build_fact_game_stats_image(rows, f"Round Stats {round_num}/{ROUNDS}")
-            ffile = discord.File(buf, filename="stats.png")
-            result_embed.set_image(url="attachment://stats.png")
-            await ctx.send(embed=result_embed, file=ffile)
+            winner = final_rows[0]["name"] if final_rows else "؟"
 
-            if round_num < ROUNDS:
-                await asyncio.sleep(5)
+            final_embed = discord.Embed(
+                title="🏆 انتهت اللعبة!",
+                description=(
+                    f"-** مبروك للفائز <a:fr9_001hk_2:1458439491835400365> **\n\n"
+                    f"**الفائز:** {winner} 🥇"
+                ),
+                color=discord.Color.gold(),
+            )
+            buf_final   = build_fact_game_stats_image(final_rows, "Final Results")
+            ffile_final = discord.File(buf_final, filename="final.png")
+            final_embed.set_image(url="attachment://final.png")
+            await ctx.send(embed=final_embed, file=ffile_final)
 
-        # ── Save all-time stats ────────────────────────────────────────────
-        _fg_save_stats(game_stats)
+        except asyncio.CancelledError:
+            pass   # game was stopped via !stop l — stop message already sent
+        finally:
+            active_fact_games.discard(ctx.channel.id)
+            fact_game_starters.pop(ctx.channel.id, None)
+            fact_game_tasks.pop(ctx.channel.id, None)
 
-        # ── Final results ─────────────────────────────────────────────────
-        db_totals = _fg_get_totals(list(player_ids))
-        final_rows = sorted(
-            [
-                {
-                    "name":          players[uid].display_name,
-                    "game_correct":  game_stats[uid]["correct"],
-                    "game_wrong":    game_stats[uid]["wrong"],
-                    "total_correct": db_totals[uid][0],
-                    "total_wrong":   db_totals[uid][1],
-                }
-                for uid in player_ids
-            ],
-            key=lambda r: r["game_correct"],
-            reverse=True,
-        )
-        winner = final_rows[0]["name"] if final_rows else "؟"
-
-        final_embed = discord.Embed(
-            title="🏆 انتهت اللعبة!",
-            description=(
-                f"-** مبروك للفائز <a:fr9_001hk_2:1458439491835400365> **\n\n"
-                f"**الفائز:** {winner} 🥇"
-            ),
-            color=discord.Color.gold(),
-        )
-        buf_final   = build_fact_game_stats_image(final_rows, "Final Results")
-        ffile_final = discord.File(buf_final, filename="final.png")
-        final_embed.set_image(url="attachment://final.png")
-        await ctx.send(embed=final_embed, file=ffile_final)
-
-    finally:
-        active_fact_games.discard(ctx.channel.id)
+    task = asyncio.create_task(_game_body())
+    fact_game_tasks[ctx.channel.id] = task
+    try:
+        await task
+    except (asyncio.CancelledError, Exception):
+        pass
 
 
 # --- Start ---
