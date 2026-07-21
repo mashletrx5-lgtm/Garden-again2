@@ -4417,4 +4417,20 @@ async def fact_game(ctx):
 
 # --- Start ---
 keep_alive()
-bot.run(TOKEN)
+
+import time as _time
+
+_RETRY_DELAYS = [30, 60, 120, 300]  # seconds between retries
+_attempt = 0
+while True:
+    try:
+        bot.run(TOKEN)
+        break  # clean exit
+    except discord.errors.HTTPException as e:
+        if e.status == 429:
+            delay = _RETRY_DELAYS[min(_attempt, len(_RETRY_DELAYS) - 1)]
+            print(f"[Rate limited by Discord] Retrying in {delay}s... (attempt {_attempt + 1})")
+            _time.sleep(delay)
+            _attempt += 1
+        else:
+            raise
